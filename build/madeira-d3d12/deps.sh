@@ -44,10 +44,17 @@ _msc_resolve() {
         { _msc_fail "vendored converter headers do not match $vend/SHA256SUMS"; return 1; }
     MSC_INCLUDE="$vend/include"
 
-    [[ -f "$ios_lib" ]] || { _msc_fail "missing $ios_lib"; return 1; }
-    have="$(shasum -a 256 "$ios_lib" | cut -d' ' -f1)"
-    [[ "$have" == "$ios_lib_sha" ]] ||
-        { _msc_fail "$ios_lib hash mismatch (expected $ios_lib_sha, found $have)"; return 1; }
+    # MADEIRA_ALLOW_NO_D3D12=1: build without Apple's library. It is only
+    # dlopen'd at run time, so the headers are enough to compile; the IPA then
+    # cannot convert DXIL shaders (most Direct3D 12 games).
+    if [[ ! -f "$ios_lib" && "${MADEIRA_ALLOW_NO_D3D12:-0}" == "1" ]]; then
+        echo "deps: $ios_lib is missing; building without it, Direct3D 12 games will not work" >&2
+    else
+        [[ -f "$ios_lib" ]] || { _msc_fail "missing $ios_lib"; return 1; }
+        have="$(shasum -a 256 "$ios_lib" | cut -d' ' -f1)"
+        [[ "$have" == "$ios_lib_sha" ]] ||
+            { _msc_fail "$ios_lib hash mismatch (expected $ios_lib_sha, found $have)"; return 1; }
+    fi
     MSC_LIB_IOS="$ios_lib"
 
     MSC_HAVE_PKG=0 MSC_ROOT="" MSC_PAYLOAD="" MSC_LIB_MACOS=""

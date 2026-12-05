@@ -14,6 +14,9 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15
+    env:
+      # Apple's libmetalirconverter.dylib is not in this fork (build/madeira-d3d12/deps.sh).
+      MADEIRA_ALLOW_NO_D3D12: "1"
     permissions:
       contents: read
     timeout-minutes: 360
