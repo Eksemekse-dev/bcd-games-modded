@@ -26058,6 +26058,12 @@ static void ios_dc_census_take( const void *addr, size_t len, struct ios_dc_cens
  * Extent bookkeeping runs under virtual_mutex like the callers. */
 #include <fcntl.h>
 /* swap-tier core begin (tests/host/check-swap-coverage.py compiles the code up to "core end") */
+/* swap-auto (bcd.cfg swap-auto-mb, exported as MADEIRA_SWAP_AUTO_FREE_MB): while at least this much is left
+ * before iOS's limit, nothing new goes into the swap file; helper memory is asked as before. 0: no waiting.
+ * ios_swap_headroom is set by ios_swap_cfg; NULL means the file is used at once. */
+static size_t ios_swap_auto_free;                         /* bytes */
+static unsigned long long (*ios_swap_headroom)( void );   /* bytes left before the limit */
+static unsigned long long ios_swap_auto_kept;             /* bytes left in memory because there was room */
 static int      ios_swap_fd = -1;
 static uint64_t ios_swap_cap, ios_swap_bump;
 /* resv: the extent maps a whole reservation (wide at reserve time, broad), so a
@@ -26179,6 +26185,9 @@ static void ios_swap_config( void )
     size_t cfg_min;
     char c;
     ios_swap_cfg( &cfg_mode, &cfg_min_mb );
+    ios_swap_auto_free = ios_swap_env_size( "MADEIRA_SWAP_AUTO_FREE_MB", 0, 20, 0, (size_t)1 << 33 );
+    if (ios_swap_auto_free)
+        dprintf( 2, "[swap] auto: the swap file is used only once less than %zu MB is left before the limit\n", ios_swap_auto_free >> 20 );
     cfg_min = cfg_min_mb > 0 ? (size_t)cfg_min_mb << 20 : 0;
     ios_swap_v2 = 0; ios_swap_wide = 0; ios_swap_broad = 0; ios_swap_min = 8u << 20; ios_swap_mode = "classic";
     ios_swap_resv_max = 256u << 20;
@@ -26815,6 +26824,9 @@ static int ios_swap_map( void *base, size_t size, int unix_prot, int committed )
     if (ios_swap_pool_only) return IOS_SW_SMALL;   /* madeira-bcd: under the file's floor, the pool or nothing */
     /* ml1257: in broad the cap is the disk the sparse file really occupies (round 625, MADEIRA_POOL_MORE: asked here, after the pool) */
     if (ios_pool_more && ios_swap_broad && ios_swap_disk_used() >= ios_swap_cap) { ios_swap_disk_refused++; ios_swap_refused++; return IOS_SW_REFUSED; }
+    /* swap-auto: still room before the limit, so the range stays in memory (0 left, or unknown, uses the file) */
+    if (ios_swap_auto_free && ios_swap_headroom && ios_swap_headroom() >= (unsigned long long)ios_swap_auto_free + len)
+    { ios_swap_auto_kept += len; return IOS_SW_REFUSED; }
     off = ios_swap_take( len );
     if (off == (uint64_t)-1) { ios_swap_refused++; return IOS_SW_REFUSED; }
     p = mmap( hs, len, unix_prot, MAP_FIXED | MAP_SHARED, ios_swap_fd, (off_t)off );
@@ -27558,8 +27570,15 @@ static unsigned long long ios_swap_disk_used( void )
 
 /* ml1257: bcd.cfg swap-mode = 2 selects broad coverage (when
  * env.MADEIRA_SWAP_COVERAGE is unset); swap-min-mb = N sets the floor. */
+static unsigned long long ios_swap_headroom_now( void )
+{
+    extern size_t os_proc_available_memory( void );
+    return os_proc_available_memory();
+}
+
 static void ios_swap_cfg( int *mode, int *min_mb )
 {
+    ios_swap_headroom = ios_swap_headroom_now;
     *mode = (int)madeira_cfg_int( "swap-mode", 1 );       /* ml1257: bcd.cfg swap-mode = 2 */
     *min_mb = (int)madeira_cfg_int( "swap-min-mb", 0 );   /* ml1257: bcd.cfg swap-min-mb = N */
 }

@@ -2723,7 +2723,7 @@ enum RuntimeMemorySyncSettings {
     /// a build can ship without them. Read here, with a literal key, so that All settings keeps listing it.
     static var shown: Bool { MadeiraConfig.flag("MADEIRA_RUNTIME_SETTINGS") }
     /// The keys Memory owns; All settings leaves them out.
-    static let featuredKeys: Set<String> = ["pool", "vram-mb", "swap-mb", "env.MADEIRA_SWAP_COVERAGE", "mempool-mb",
+    static let featuredKeys: Set<String> = ["pool", "vram-mb", "swap-mb", "swap-auto-mb", "env.MADEIRA_SWAP_COVERAGE", "mempool-mb",
                                             "inproc-sync", "env.MADEIRA_FASTSYNC", "eco"]
     // ml1241: 256 (the launch's lower bound) for the pool, 512 and 1024 for video memory
     // (winemetal accepts vram-mb >= 256), at the user's request.

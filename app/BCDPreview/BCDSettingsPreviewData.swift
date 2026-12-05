@@ -43,6 +43,7 @@ extension BCDSettingsBackends {
         case .swap: return ["", "1024", "2048", "3072", "4096"]
         case .swapCoverage: return ["", "blocks", "wide", "broad"]
         case .memoryPool: return ["", "2048", "4096", "6144"]
+        case .autoSwap: return ["", "0", "512", "1024", "1536", "2048"]
         case .syncEngine: return ["fastsync", "madsync", "wine"]
         }
     }

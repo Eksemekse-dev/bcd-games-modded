@@ -46,6 +46,7 @@ private enum BCDLiveKey {
     static let pool = "pool"
     static let videoMemory = "vram-mb"
     static let swap = "swap-mb"
+    static let autoSwap = "swap-auto-mb"
     static let memoryPool = "mempool-mb"
     static let swapCoverage = "env.MADEIRA_SWAP_COVERAGE"
     static let eco = "eco"
@@ -109,6 +110,7 @@ private enum BCDLiveKey {
         case .pool: return BCDLiveKey.pool
         case .videoMemory: return BCDLiveKey.videoMemory
         case .swap: return BCDLiveKey.swap
+        case .autoSwap: return BCDLiveKey.autoSwap
         case .memoryPool: return BCDLiveKey.memoryPool
         case .swapCoverage, .syncEngine: return nil
         }
@@ -120,7 +122,7 @@ private enum BCDLiveKey {
         case .videoMemory: return RuntimeMemorySyncSettings.vramChoices
         case .swap: return RuntimeMemorySyncSettings.swapChoices
         case .memoryPool: return RuntimeMemorySyncSettings.memPoolChoices
-        case .swapCoverage, .syncEngine: return []
+        case .swapCoverage, .syncEngine, .autoSwap: return []
         }
     }
 
@@ -133,6 +135,8 @@ private enum BCDLiveKey {
                 out[key] = mb > 0 ? String(mb) : ""
             }
         }
+        // "" is no line (the standard), "0" is off: unlike the others, both are kept apart.
+        out[.autoSwap] = MadeiraConfig.get(BCDLiveKey.autoSwap) ?? ""
         out[.swapCoverage] = RuntimeMemorySyncSettings.currentCoverage()
         out[.syncEngine] = SyncEngine.current.rawValue
         values = out
@@ -153,6 +157,7 @@ private enum BCDLiveKey {
         var list: [String]
         switch key {
         case .swapCoverage: list = RuntimeMemorySyncSettings.coverageChoices.map(\.0)
+        case .autoSwap: list = ["", "0", "512", "1024", "1536", "2048"]
         case .syncEngine: list = [SyncEngine.fastsync.rawValue] + SyncEngine.allCases.filter { $0 != .fastsync }.map(\.rawValue)
         default: list = Self.megabytes(key).map { $0 > 0 ? String($0) : "" }
         }
@@ -165,6 +170,9 @@ private enum BCDLiveKey {
 
     func set(_ key: BCDMemoryKey, _ value: String) {
         switch key {
+        case .autoSwap:
+            MadeiraConfig.set(BCDLiveKey.autoSwap, value.isEmpty ? nil : value)
+            LogStore.shared.log("[runtime-settings] swap-auto-mb=\(value.isEmpty ? "standard" : value)")
         case .swapCoverage:
             // With swap-mode = 2 no key means broad, so the standard rules are written out.
             MadeiraConfig.set(BCDLiveKey.swapCoverage, value.isEmpty ? (RuntimeMemorySyncSettings.swapModeBroad ? "classic" : nil) : value)

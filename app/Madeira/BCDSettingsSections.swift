@@ -40,7 +40,7 @@ private let storageWords: [String: (String, String)] = [
 
 /// The memory switches Settings shows (the engine's JIT pool, video memory, swap file...).
 enum BCDMemoryKey: String, CaseIterable {
-    case pool, videoMemory, swap, swapCoverage, memoryPool, syncEngine
+    case pool, videoMemory, autoSwap, swap, swapCoverage, memoryPool, syncEngine
 }
 
 struct BCDMemoryStatus: Hashable {
@@ -149,13 +149,16 @@ struct BCDMemorySettings<Backend: BCDMemoryBackend>: View {
                         "Set aside when a game starts, for the x86 code BCD has translated. Below 512 MB, big games can run out of room.")
                     row(.videoMemory, "Video memory",
                         "The graphics memory games are told they have. Automatic decides from what is free at the start. Too much and iOS may close BCD; too little and games keep reloading textures.")
+                    row(.autoSwap, "Automatic swap",
+                        "The swap file stays unused until less than this is left before iOS's limit; then new game data goes into it. Standard is 768 MB when Swap file is Off. With a Swap file size chosen, Standard uses the file at once. Graphics memory cannot move.")
                     row(.swap, "Swap file",
                         "When memory runs short, game data moves into a file on this device, up to this size. It costs some speed.")
                     row(.swapCoverage, "What can move",
                         "Which of a game's allocations may move into helper memory or the swap file. The wider, the more memory it saves and the more it can slow a game.",
-                        enabled: backend.value(.swap) != "" || backend.value(.memoryPool) != "")
+                        enabled: backend.value(.swap) != "" || backend.value(.memoryPool) != "" || backend.value(.autoSwap) != "0")
                     row(.memoryPool, "Helper memory",
                         "Memory from BCD's helper extension, outside BCD's own limit, used first while the device has some to spare. Works without the swap file. On a device with 8 GB or less, keep it to a quarter of its memory. Inside LiveContainer only with its Helper Process Support and the setting \"Helper memory inside LiveContainer\" on. Experimental.")
+                    helperAmountRow
                 }
                 BCDSettingsGroup(title: "Speed and power") {
                     row(.syncEngine, "Thread sync",
@@ -199,6 +202,41 @@ struct BCDMemorySettings<Backend: BCDMemoryBackend>: View {
         .onAppear { backend.refresh() }
     }
 
+    @State private var helperText = ""
+    @FocusState private var editingHelper: Bool
+
+    /// Helper memory in the player's own number. The helper hands out 512 MB pieces, so it is rounded down to one.
+    private var helperAmountRow: some View {
+        BCDSettingsRowLabel(title: "Helper memory: own amount (MB)",
+                            note: "Type how much the helper should give, from 512 to 16384. Rounded down to a step of 512. 0 turns it off.") {
+            TextField("MB", text: $helperText)
+                .font(.system(size: 14, design: .monospaced)).foregroundStyle(BCDStyle.lavender)
+                .multilineTextAlignment(.trailing).frame(maxWidth: 100)
+                .keyboardType(.numbersAndPunctuation).submitLabel(.done)
+                .focused($editingHelper)
+                .onSubmit { editingHelper = false }
+        }
+        .onAppear { helperText = backend.value(.memoryPool) }
+        .onChange(of: backend.value(.memoryPool)) { _, value in
+            if !editingHelper { helperText = value }
+        }
+        .onChange(of: editingHelper) { _, focused in
+            if !focused { saveHelperAmount() }
+        }
+        .bcdSettingsControl(BCDSettingsID.control(.memory, "helper-amount"), token: helperText) { editingHelper = true }
+    }
+
+    private func saveHelperAmount() {
+        guard let typed = Int(helperText.trimmingCharacters(in: .whitespacesAndNewlines)), typed >= 0 else {
+            helperText = backend.value(.memoryPool)
+            return
+        }
+        let mb = min(typed, 16384) / 512 * 512
+        let value = mb > 0 ? String(mb) : ""
+        if value != backend.value(.memoryPool) { backend.set(.memoryPool, value) }
+        helperText = value
+    }
+
     private func row(_ key: BCDMemoryKey, _ title: String, _ note: String, enabled: Bool = true) -> some View {
         BCDSettingsValueRow(id: BCDSettingsID.control(.memory, key.rawValue), title: title, note: note,
                             choices: backend.choices(key).map { BCDSettingsChoice(value: $0, label: Self.label(key, $0)) },
@@ -211,6 +249,9 @@ struct BCDMemorySettings<Backend: BCDMemoryBackend>: View {
         case .pool: return value.isEmpty ? "Standard (896 MB)" : megabytes.map { "\($0) MB" } ?? value
         case .videoMemory: return value.isEmpty ? "Automatic" : megabytes.map(gigabytes) ?? value
         case .swap, .memoryPool: return value.isEmpty ? "Off" : megabytes.map(gigabytes) ?? value
+        case .autoSwap:
+            if value.isEmpty { return "Standard" }
+            return value == "0" ? "Off" : "Below \(value) MB free"
         case .swapCoverage:
             switch value {
             case "": return "Large blocks (8 MB and up)"

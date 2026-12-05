@@ -360,6 +360,38 @@ static char *region( uintptr_t at, size_t len )
     return p;
 }
 
+static unsigned long long fake_left;
+static unsigned long long fake_headroom( void ) { return fake_left; }
+static void test_auto( void )
+{
+    struct file_view v = { 0, 0, 0 };
+    unsigned rw = VPROT_READ | VPROT_WRITE;
+    char *r = region( 0x7060000000ULL, 4u << 20 );
+    env( "blocks", NULL, NULL );
+    reset_tier();
+    v.base = r; v.size = 4u << 20;
+    anon_mmap_fixed( r, 4u << 20, PROT_READ | PROT_WRITE, 0 );
+    setenv( "MADEIRA_SWAP_AUTO_FREE_MB", "768", 1 );
+    ios_swap_config();
+    ios_swap_headroom = fake_headroom;
+    fake_left = 2048ull << 20;
+    ios_swap_commit( r, 1u << 20, rw, &v );
+    CHECK( ios_swap_n == 0, "auto: with room left the commit stays in memory" );
+    fake_left = 500ull << 20;
+    ios_swap_commit( r + (1u << 20), 1u << 20, rw, &v );
+    CHECK( ios_swap_n == 1, "auto: near the limit the commit goes to the file" );
+    ios_swap_release_range( r, v.size, 0 );
+    unsetenv( "MADEIRA_SWAP_AUTO_FREE_MB" );
+    ios_swap_config();
+    fake_left = 2048ull << 20;
+    ios_swap_commit( r, 1u << 20, rw, &v );
+    CHECK( ios_swap_n == 1, "auto off: the file is used at once" );
+    ios_swap_release_range( r, v.size, 0 );
+    ios_swap_headroom = NULL;
+    reset_tier();
+    munmap( r, 4u << 20 );
+}
+
 static void test_commit_copyback( void )
 {
     struct file_view v = { 0, 0, 0 };
@@ -506,6 +538,7 @@ int main( int argc, char **argv )
     test_config();
     test_why();
     test_freelist();
+    test_auto();
     test_commit_copyback();
     test_classic_commit();
     test_reserve();

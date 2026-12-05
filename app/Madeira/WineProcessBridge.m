@@ -2226,6 +2226,24 @@ static void *wine_process_thread(void *arg) {
                  * same words read as on ("1", "on", "true", "yes"). */
                 int poolMore = madeira_cfg_bool("env.MADEIRA_POOL_MORE", 1);
                 setenv("MADEIRA_POOL_MORE", poolMore ? "1" : "0", 1);
+                /* swap-auto: bcd.cfg swap-auto-mb = N arms the swap file but uses it only once less than N MB is
+                 * left before iOS's limit. Unset: 768 when there is no swap-mb, 0 (the file at once, as before)
+                 * when there is one. 0 turns it off. Without swap-mb the file is up to 4 GB and always leaves
+                 * 2 GB of storage free. */
+                char autoText[32];
+                long autoMB = madeira_cfg_get("swap-auto-mb", autoText, sizeof autoText)
+                    ? (long)madeira_cfg_int("swap-auto-mb", 0) : (capMB >= 64 ? 0 : 768);
+                if (autoMB > 0 && capMB < 64) {
+                    NSDictionary *fs = [[NSFileManager defaultManager] attributesOfFileSystemForPath:NSTemporaryDirectory() error:nil];
+                    long roomMB = (long)([fs[NSFileSystemFreeSize] unsignedLongLongValue] >> 20) - 2048;
+                    if (roomMB >= 512) capMB = MIN(roomMB, 4096L);
+                    else {
+                        fprintf(stderr, "[swap] auto: off, not enough free storage for a swap file\n");
+                        autoMB = 0;
+                    }
+                }
+                if (autoMB > 0) setenv("MADEIRA_SWAP_AUTO_FREE_MB", [NSString stringWithFormat:@"%ld", autoMB].UTF8String, 1);
+                else unsetenv("MADEIRA_SWAP_AUTO_FREE_MB");
                 /* madeira-bcd: helper memory (mempool-mb) no longer needs swap-mb. The pool
                  * is the tier's first stage, so without a swap file the tier runs with the
                  * smallest one (64 MB): the pool backs what it can and, once it is used up
